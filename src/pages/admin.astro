@@ -3522,90 +3522,203 @@ window.previewTagUrl = function(url) {
   }
 };
 
+// --- Kartu kota: keadaan halaman ---
+const KARTU_KOTA_FOTO_BAWAAN = 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400&auto=format&fit=crop';
+const KARTU_KOTA_BATAS_TUNGGU = 60000;   // ms; lewat dari ini panggilan server dianggap gagal
+let kartuKotaMemori = null;
+let kartuKotaStatus = 'memuat';          // daftar server: 'memuat' | 'siap' | 'gagal' | 'rusak'
+let kartuKotaDariServer = false;         // true: daftar di memori sama dengan isi server
+let kartuKotaFotoServer = new Set();     // foto base64 lama yang memang sudah ada di server
+let kartuKotaMenyimpan = false;
+let kartuKotaVersi = 0;                  // naik tiap simpan, agar jawaban muat yang basi diabaikan
+let kartuKotaUnggahan = null;            // unggahan foto yang ditunggu form saat ini
+let kartuKotaDiedit = null;              // penanda kartu yang sedang diedit
+
+// Selama halaman terbuka, memori adalah acuan. localStorage hanya cadangan antar-kunjungan
+// dan boleh gagal ditulis (penyimpanan penuh).
+function bacaKartuKotaCache() {
+  if (!kartuKotaMemori) {
+    try {
+      let saved = JSON.parse(localStorage.getItem("kamawak_kartu_kota"));
+      if (Array.isArray(saved)) kartuKotaMemori = saved.filter(k => k && typeof k === 'object');
+    } catch (e) {}
+  }
+  return JSON.parse(JSON.stringify(kartuKotaMemori || []));
+}
+
+function tulisKartuKotaCache(list) {
+  kartuKotaMemori = JSON.parse(JSON.stringify(list));
+  try { localStorage.setItem("kamawak_kartu_kota", JSON.stringify(list)); } catch (e) {}
+}
+
+function adalahBase64(url) {
+  return /^\s*data:/i.test(String(url || ''));
+}
+
+// Panggilan server dengan batas waktu. selesai(null) bila gagal atau tidak dijawab.
+function panggilKartuKota(namaFungsi, args, selesai) {
+  let terjawab = false;
+  let jawab = hasil => {
+    if (terjawab) return;
+    terjawab = true;
+    clearTimeout(pewaktu);
+    selesai(hasil);
+  };
+  let pewaktu = setTimeout(() => jawab(null), KARTU_KOTA_BATAS_TUNGGU);
+  google.script.run
+    .withSuccessHandler(jawab)
+    .withFailureHandler(() => jawab(null))[namaFungsi](...args);
+}
+
+function pesanFotoKartu(teks, warna) {
+  let msg = document.getElementById('tagFotoFileMsg');
+  if (msg) { msg.style.color = warna; msg.innerHTML = teks; }
+}
+
+// Benar bila unggahan masih berjalan dan "Link URL Foto" belum diubah admin.
+function unggahanFotoDitunggu() {
+  return !!kartuKotaUnggahan && document.getElementById('tagFotoUrl').value === kartuKotaUnggahan.urlAwal;
+}
+
+// Foto dari perangkat dikecilkan dulu: sisi terpanjang maks 800 px, JPEG 0,75, latar putih.
+function kecilkanFotoKartu(file, selesai, gagal) {
+  if (!/^image\//i.test(file.type || '')) return gagal('File ini bukan gambar.');
+  if (file.size > 25 * 1024 * 1024) return gagal('Foto terlalu besar (maks 25 MB).');
+
+  let reader = new FileReader();
+  reader.onerror = () => gagal('File foto tidak bisa dibaca.');
+  reader.onload = function(e) {
+    let img = new Image();
+    img.onerror = () => gagal('Foto tidak bisa diproses browser (coba JPG atau PNG).');
+    img.onload = function() {
+      let hasil;
+      try {
+        let lebar = img.naturalWidth || img.width;
+        let tinggi = img.naturalHeight || img.height;
+        let skala = Math.min(1, 800 / Math.max(lebar, tinggi));
+        let canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(lebar * skala));
+        canvas.height = Math.max(1, Math.round(tinggi * skala));
+        let ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';   // PNG transparan tidak berubah hitam saat jadi JPEG
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        hasil = canvas.toDataURL('image/jpeg', 0.75);
+      } catch (err) {
+        return gagal('Foto tidak bisa dikecilkan di browser ini.');
+      }
+      selesai(hasil);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
 window.uploadTagFotoFile = function(input) {
   let file = input.files && input.files[0];
   if (!file) return;
-  let msg = document.getElementById('tagFotoFileMsg');
-  if (msg) { msg.style.color = "#3B82F6"; msg.innerText = "Mengunggah ke Google Drive..."; }
+  let isianUrl = document.getElementById('tagFotoUrl');
+  let unggahan = kartuKotaUnggahan = { urlAwal: isianUrl.value };
+  pesanFotoKartu('Mengunggah ke Google Drive... Tunggu sebelum menyimpan, atau isi "Link URL Foto".', '#3B82F6');
 
-  let reader = new FileReader();
-  reader.onload = function(e) {
-    let base64Full = e.target.result;
-    let base64Pure = base64Full.split(',')[1];
-    window.previewTagUrl(base64Full);
-
-    if (typeof google !== 'undefined' && google.script && google.script.run) {
-      let dataObj = {
-        fotoBase64: base64Pure,
-        fotoType: file.type || "image/jpeg",
-        fotoName: "kota_" + file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      };
-      google.script.run
-        .withSuccessHandler(function(res) {
-          if (res && res.success && res.url) {
-            document.getElementById('tagFotoUrl').value = res.url;
-            window.previewTagUrl(res.url);
-            if (msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check"></i> Foto berhasil diunggah ke Google Drive.'; }
-          } else {
-            document.getElementById('tagFotoUrl').value = base64Full;
-            if (msg) { msg.style.color = "#F59E0B"; msg.innerText = "Tersimpan lokal di browser."; }
-          }
-        })
-        .withFailureHandler(function() {
-          document.getElementById('tagFotoUrl').value = base64Full;
-          if (msg) { msg.style.color = "#F59E0B"; msg.innerText = "Tersimpan lokal di browser."; }
-        })
-        .uploadFotoDrive(dataObj);
-    } else {
-      document.getElementById('tagFotoUrl').value = base64Full;
-      if (msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check"></i> Foto dimuat lokal.'; }
-    }
+  // Dipanggil saat unggahan berakhir. false = hasilnya tidak boleh menyentuh form.
+  let akhiriUnggahan = () => {
+    if (kartuKotaUnggahan !== unggahan) return false;   // form sudah berganti atau ada file lebih baru
+    kartuKotaUnggahan = null;
+    if (isianUrl.value === unggahan.urlAwal) return true;
+    pesanFotoKartu('Unggahan diabaikan karena "Link URL Foto" sudah diubah.', '#6B7280');
+    window.previewTagUrl(isianUrl.value);
+    return false;
   };
-  reader.readAsDataURL(file);
+  let gagal = alasan => {
+    if (!akhiriUnggahan()) return;
+    input.value = '';   // agar file yang sama bisa dipilih lagi
+    window.previewTagUrl(isianUrl.value);
+    pesanFotoKartu(alasan + ' Foto belum terunggah, isian foto tidak diubah. Bisa pakai "Link URL Foto".', '#EF4444');
+  };
+
+  kecilkanFotoKartu(file, function(dataUrl) {
+    if (kartuKotaUnggahan !== unggahan) return;
+    window.previewTagUrl(dataUrl);
+
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      return gagal('Layanan unggah tidak tersedia.');
+    }
+    let dataObj = {
+      fotoBase64: dataUrl.split(',')[1],
+      fotoType: "image/jpeg",
+      fotoName: "kota_" + file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_') + ".jpg"
+    };
+    panggilKartuKota('uploadFotoDrive', [dataObj], function(res) {
+      if (!res || res.success !== true || !res.url || adalahBase64(res.url)) {
+        return gagal('Unggah ke Google Drive gagal.');
+      }
+      if (!akhiriUnggahan()) return;
+      isianUrl.value = res.url;
+      window.previewTagUrl(res.url);
+      pesanFotoKartu('<i class="fa-solid fa-check"></i> Foto berhasil diunggah ke Google Drive.', '#10B981');
+    });
+  }, gagal);
 };
 
 window.muatDaftarPintasanKota = function() {
-  let list = [];
-  try {
-    let saved = localStorage.getItem("kamawak_kartu_kota");
-    if (saved) list = JSON.parse(saved);
-  } catch(e) {}
+  let list = bacaKartuKotaCache();
 
-  // Sanitasi cache browser jika masih menyimpan link foto pulau/lembah lama
-  let updatedStorage = false;
-  if (Array.isArray(list) && list.length > 0) {
-    list = list.map(item => {
-      if (item && item.img && (item.img.includes('1518509562904') || item.img.includes('1507525428034') || item.img.includes('1506744038136') || item.img.includes('1544551763'))) {
-        item.img = 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400&auto=format&fit=crop';
-        updatedStorage = true;
+  // Daftar dari server dipakai apa adanya; perapian di bawah hanya untuk cache/bawaan.
+  if (!kartuKotaDariServer) {
+    // Sanitasi cache browser jika masih menyimpan link foto pulau/lembah lama
+    let updatedStorage = false;
+    if (list.length > 0) {
+      list = list.map(item => {
+        if (item && item.img && (item.img.includes('1518509562904') || item.img.includes('1507525428034') || item.img.includes('1506744038136') || item.img.includes('1544551763'))) {
+          item.img = 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400&auto=format&fit=crop';
+          updatedStorage = true;
+        }
+        return item;
+      });
+      if (updatedStorage) {
+        tulisKartuKotaCache(list);
       }
-      return item;
-    });
-    if (updatedStorage) {
-      localStorage.setItem("kamawak_kartu_kota", JSON.stringify(list));
     }
-  }
 
-  if (!list || list.length === 0) {
-    list = [...KARTU_KOTA_DEFAULT];
-    localStorage.setItem("kamawak_kartu_kota", JSON.stringify(list));
+    if (list.length === 0) {
+      list = [...KARTU_KOTA_DEFAULT];
+      tulisKartuKotaCache(list);
+    }
   }
 
   renderTabelPintasanKota(list);
 
-  if (typeof google !== 'undefined' && google.script && google.script.run) {
-    google.script.run.withSuccessHandler(function(config) {
-      if (config && config.KARTU_KOTA) {
-        try {
-          let serverList = typeof config.KARTU_KOTA === 'string' ? JSON.parse(config.KARTU_KOTA) : config.KARTU_KOTA;
-          if (serverList && serverList.length > 0) {
-            localStorage.setItem("kamawak_kartu_kota", JSON.stringify(serverList));
-            renderTabelPintasanKota(serverList);
-          }
-        } catch(e) {}
-      }
-    }).getPengaturan();
+  if (typeof google === 'undefined' || !google.script || !google.script.run) {
+    kartuKotaStatus = 'gagal';
+    return;
   }
+  if (kartuKotaMenyimpan) return;
+  if (kartuKotaStatus !== 'siap') kartuKotaStatus = 'memuat';
+  let versi = kartuKotaVersi;
+
+  panggilKartuKota('getPengaturan', [], function(config) {
+    if (versi !== kartuKotaVersi) return;   // sudah ada simpan sesudah permintaan ini
+    if (!config || typeof config !== 'object' || config.success === false) {
+      if (kartuKotaStatus !== 'siap') kartuKotaStatus = 'gagal';
+      return;
+    }
+    if (config.KARTU_KOTA) {
+      let serverList = null;
+      try {
+        serverList = typeof config.KARTU_KOTA === 'string' ? JSON.parse(config.KARTU_KOTA) : config.KARTU_KOTA;
+      } catch (e) {}
+      if (!Array.isArray(serverList) || !serverList.every(k => k && typeof k === 'object')) {
+        kartuKotaStatus = 'rusak';
+        return;
+      }
+      kartuKotaFotoServer = new Set(serverList.flatMap(k => [k.img, k.foto]).filter(adalahBase64));
+      kartuKotaDariServer = true;
+      tulisKartuKotaCache(serverList);
+      renderTabelPintasanKota(serverList);
+    }
+    kartuKotaStatus = 'siap';
+  });
 };
 
 function renderTabelPintasanKota(list) {
@@ -3648,6 +3761,26 @@ function renderTabelPintasanKota(list) {
   tbody.innerHTML = html;
 }
 
+// Penanda isi kartu (tanpa status), agar kartu tetap dikenali walau urutan daftar berubah.
+function kunciKartu(item) {
+  return item ? JSON.stringify([item.nama, item.label, item.subtag, item.img, item.foto]) : '';
+}
+
+function cariKartu(list, idx, kunci) {
+  if (kunciKartu(list[idx]) === kunci) return idx;
+  return list.findIndex(item => kunciKartu(item) === kunci);
+}
+
+function isiFormTag() {
+  let ids = ['tagEditIndex', 'tagName', 'tagLabel', 'tagSub', 'tagFotoUrl'];
+  return JSON.stringify(ids.map(id => (document.getElementById(id) || {}).value));
+}
+
+// Jawaban simpan datang belakangan: form hanya dikosongkan bila belum diisi hal lain.
+function bolehKosongkanFormTag(isiSaatKirim) {
+  return !unggahanFotoDitunggu() && isiFormTag() === isiSaatKirim;
+}
+
 window.simpanPintasanTag = function() {
   let nama = document.getElementById('tagName').value.trim();
   let label = document.getElementById('tagLabel').value.trim();
@@ -3660,35 +3793,55 @@ window.simpanPintasanTag = function() {
     return;
   }
   if (!label) label = nama;
+  if (unggahanFotoDitunggu()) {
+    Swal.fire('Foto masih diunggah', 'Belum disimpan. Tunggu unggahan selesai, atau isi "Link URL Foto".', 'warning');
+    return;
+  }
+  if (!kartuKotaBisaDisimpan()) return;
+
+  let list = bacaKartuKotaCache();
+  let idx = editIdx >= 0 ? cariKartu(list, editIdx, kartuKotaDiedit) : -1;
+  if (editIdx >= 0 && idx < 0) {
+    Swal.fire('Daftar kartu sudah berubah', 'Belum disimpan. Klik Edit lagi pada kartu yang dimaksud.', 'warning');
+    return;
+  }
+
+  // Base64 baru dari form ditolak; foto lama milik kartu ini boleh tetap.
+  let fotoLama = idx >= 0 ? String(list[idx].img || list[idx].foto || '').trim() : '';
+  if (adalahBase64(url) && url !== fotoLama) {
+    Swal.fire('Foto belum terunggah', 'Belum disimpan. Isian foto tidak boleh berupa data gambar; pakai "Link URL Foto".', 'error');
+    return;
+  }
   if (!url) {
     url = "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400&auto=format&fit=crop";
   }
 
-  let list = [];
-  try {
-    let saved = localStorage.getItem("kamawak_kartu_kota");
-    if (saved) list = JSON.parse(saved);
-  } catch(e) {}
-  if (!list || list.length === 0) list = [...KARTU_KOTA_DEFAULT];
-
-  if (editIdx >= 0 && editIdx < list.length) {
-    list[editIdx].nama = nama;
-    list[editIdx].label = label;
-    list[editIdx].subtag = subtag;
-    list[editIdx].img = url;
+  if (idx >= 0) {
+    list[idx].nama = nama;
+    list[idx].label = label;
+    list[idx].subtag = subtag;
+    list[idx].img = url;
   } else {
     list.push({ nama: nama, label: label, subtag: subtag, img: url, status: "Aktif" });
   }
 
-  simpanDaftarPintasanServer(list, editIdx >= 0 ? "Kartu kota berhasil diperbarui!" : "Kartu kota baru berhasil ditambahkan!");
-  window.batalEditTag();
+  let isiSaatKirim = isiFormTag();
+  let kunciAsal = kartuKotaDiedit;
+  simpanDaftarPintasanServer(list, idx >= 0 ? "Kartu kota berhasil diperbarui!" : "Kartu kota baru berhasil ditambahkan!", function(tersimpan) {
+    if (bolehKosongkanFormTag(isiSaatKirim)) window.batalEditTag();
+    else if (idx >= 0 && kartuKotaDiedit === kunciAsal) kartuKotaDiedit = kunciKartu(tersimpan[idx]);
+  });
 };
 
 window.editPintasanTag = function(idx) {
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem("kamawak_kartu_kota") || "[]"); } catch(e) {}
+  let list = bacaKartuKotaCache();
   if (!list[idx]) return;
   let item = list[idx];
+  kartuKotaDiedit = kunciKartu(item);
+  kartuKotaUnggahan = null;
+  let fileIpt = document.getElementById('tagFotoFile');
+  if (fileIpt) fileIpt.value = "";
+  pesanFotoKartu("Disimpan otomatis ke Google Drive.", "#6B7280");
 
   document.getElementById('tagEditIndex').value = idx;
   document.getElementById('tagName').value = item.nama;
@@ -3709,6 +3862,8 @@ window.editPintasanTag = function(idx) {
 };
 
 window.batalEditTag = function() {
+  kartuKotaDiedit = null;
+  kartuKotaUnggahan = null;
   document.getElementById('tagEditIndex').value = "-1";
   document.getElementById('tagName').value = "";
   document.getElementById('tagLabel').value = "";
@@ -3729,9 +3884,10 @@ window.batalEditTag = function() {
 };
 
 window.hapusPintasanTag = function(idx) {
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem("kamawak_kartu_kota") || "[]"); } catch(e) {}
+  if (!kartuKotaBisaDisimpan()) return;
+  let list = bacaKartuKotaCache();
   if (!list[idx]) return;
+  let kunci = kunciKartu(list[idx]);
 
   Swal.fire({
     title: 'Hapus Kartu Kota?',
@@ -3744,16 +3900,23 @@ window.hapusPintasanTag = function(idx) {
     cancelButtonText: 'Batal'
   }).then((res) => {
     if (res.isConfirmed) {
-      list.splice(idx, 1);
-      simpanDaftarPintasanServer(list, "Kartu kota berhasil dihapus!");
-      window.batalEditTag();
+      // Baca ulang: daftar bisa berubah selagi dialog terbuka.
+      let terbaru = bacaKartuKotaCache();
+      let posisi = cariKartu(terbaru, idx, kunci);
+      if (posisi < 0) {
+        Swal.fire('Daftar kartu sudah berubah', 'Belum dihapus. Ulangi pada kartu yang dimaksud.', 'warning');
+        return;
+      }
+      terbaru.splice(posisi, 1);
+      simpanDaftarPintasanServer(terbaru, "Kartu kota berhasil dihapus!", function() {
+        if (kartuKotaDiedit === kunci) window.batalEditTag();
+      });
     }
   });
 };
 
 window.toggleStatusPintasanTag = function(idx) {
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem("kamawak_kartu_kota") || "[]"); } catch(e) {}
+  let list = bacaKartuKotaCache();
   if (!list[idx]) return;
 
   list[idx].status = (list[idx].status === 'Nonaktif') ? 'Aktif' : 'Nonaktif';
@@ -3761,6 +3924,8 @@ window.toggleStatusPintasanTag = function(idx) {
 };
 
 window.resetTagKotaDefault = function() {
+  // true: reset boleh menimpa data server yang tidak terbaca (satu-satunya jalan memperbaikinya).
+  if (!kartuKotaBisaDisimpan(true)) return;
   Swal.fire({
     title: 'Reset ke 7 Kota Standar?',
     text: 'Seluruh kartu kota akan dikembalikan ke daftar bawaan Sumatera Barat.',
@@ -3772,32 +3937,81 @@ window.resetTagKotaDefault = function() {
     cancelButtonText: 'Batal'
   }).then((res) => {
     if (res.isConfirmed) {
-      let list = [...KARTU_KOTA_DEFAULT];
-      simpanDaftarPintasanServer(list, "Berhasil direset ke 7 kota standar Sumbar!");
-      window.batalEditTag();
+      let isiSaatKirim = isiFormTag();
+      simpanDaftarPintasanServer([...KARTU_KOTA_DEFAULT], "Berhasil direset ke 7 kota standar Sumbar!", function() {
+        if (bolehKosongkanFormTag(isiSaatKirim)) window.batalEditTag();
+      }, true);
     }
   });
 };
 
-function simpanDaftarPintasanServer(list, suksesMsg) {
-  localStorage.setItem("kamawak_kartu_kota", JSON.stringify(list));
-  renderTabelPintasanKota(list);
+// Satu simpan dalam satu waktu, dan hanya sesudah daftar server diketahui.
+function kartuKotaBisaDisimpan(timpaDataRusak) {
+  let alasan = '';
+  if (kartuKotaMenyimpan) alasan = 'Perubahan sebelumnya masih disimpan. Tunggu jawaban server, lalu ulangi.';
+  else if (kartuKotaStatus === 'memuat') alasan = 'Daftar kartu dari server masih dimuat. Tunggu sebentar, lalu ulangi.';
+  else if (kartuKotaStatus === 'gagal') alasan = 'Daftar kartu dari server gagal dimuat. Muat ulang halaman, lalu ulangi.';
+  else if (kartuKotaStatus === 'rusak' && !timpaDataRusak) alasan = 'Data kartu di server tidak terbaca. Muat ulang halaman; bila tetap, pakai "Reset ke 7 Kota Standar".';
+  if (!alasan) return true;
+  Swal.fire('Belum bisa disimpan', alasan, 'warning');
+  return false;
+}
 
-  if (typeof google !== 'undefined' && google.script && google.script.run) {
-    let payload = [
-      { key: "KARTU_KOTA", value: JSON.stringify(list), desc: "Daftar Kartu Kota (Jelajahi Kota) di Beranda" }
-    ];
-    google.script.run
-      .withSuccessHandler(function() {
-        Swal.fire('Berhasil', suksesMsg + ' Tersinkronisasi ke sistem!', 'success');
-      })
-      .withFailureHandler(function() {
-        Swal.fire('Tersimpan Lokal', suksesMsg + ' Disimpan di memori browser lokal.', 'info');
-      })
-      .simpanPengaturanForm(payload);
-  } else {
-    Swal.fire('Berhasil', suksesMsg, 'success');
-  }
+// Base64 yang hanya ada di browser ini diganti foto bawaan; yang sudah ada di server dipertahankan.
+function siapkanKirimanKartu(list) {
+  let belumTerunggah = [];
+  let hanyaLokal = foto => adalahBase64(foto) && !kartuKotaFotoServer.has(foto);
+  let kirim = list.map(item => {
+    if (!hanyaLokal(item.img) && !hanyaLokal(item.foto)) return item;
+    let salinan = Object.assign({}, item);
+    if (hanyaLokal(item.img || item.foto)) {
+      belumTerunggah.push(item.label || item.nama);
+      salinan.img = KARTU_KOTA_FOTO_BAWAAN;
+    }
+    if (hanyaLokal(salinan.foto)) delete salinan.foto;
+    return salinan;
+  });
+  return { kirim: kirim, belumTerunggah: belumTerunggah };
+}
+
+// Layar dan cache baru diubah sesudah server menjawab success: true.
+function simpanDaftarPintasanServer(list, suksesMsg, saatBerhasil, timpaDataRusak) {
+  if (!kartuKotaBisaDisimpan(timpaDataRusak)) return;
+  let { kirim, belumTerunggah } = siapkanKirimanKartu(list);
+  let payload = [
+    { key: "KARTU_KOTA", value: JSON.stringify(kirim), desc: "Daftar Kartu Kota (Jelajahi Kota) di Beranda" }
+  ];
+  let info = document.getElementById('tagUploadInfo');
+  kartuKotaMenyimpan = true;
+  kartuKotaVersi++;
+  if (info) info.innerText = 'Menyimpan ke server...';
+
+  panggilKartuKota('simpanPengaturanForm', [payload], function(res) {
+    kartuKotaMenyimpan = false;
+    if (info) info.innerText = '';
+
+    if (!res || res.success !== true) {
+      renderTabelPintasanKota(bacaKartuKotaCache());
+      Swal.fire('Belum tersimpan', 'Perubahan belum tersimpan dan belum tampil ke pengunjung. Muat ulang halaman untuk memastikan, lalu coba lagi.', 'error');
+      return;
+    }
+
+    kartuKotaStatus = 'siap';
+    kartuKotaDariServer = true;
+    tulisKartuKotaCache(kirim);
+    renderTabelPintasanKota(kirim);
+    if (saatBerhasil) saatBerhasil(kirim);
+
+    if (belumTerunggah.length) {
+      Swal.fire({
+        title: 'Tersimpan, ada foto belum terunggah',
+        text: `${suksesMsg} Foto belum terunggah untuk kartu: ${belumTerunggah.join(', ')}. Sementara memakai foto bawaan; isi "Link URL Foto" atau unggah ulang.`,
+        icon: 'warning'
+      });
+    } else {
+      Swal.fire('Berhasil', suksesMsg + ' Tersinkronisasi ke sistem!', 'success');
+    }
+  });
 }
 
 window.uploadTag = window.simpanPintasanTag;
