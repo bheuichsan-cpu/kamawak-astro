@@ -1634,6 +1634,8 @@ const INITIAL_CITIES = [
       let b1 = localStorage.getItem("kamawak_hero_1");
       let b2 = localStorage.getItem("kamawak_hero_2");
       let b3 = localStorage.getItem("kamawak_hero_3");
+      // Data gambar di cache hanya sisa unggahan gagal; pengunjung lain tidak pernah melihatnya.
+      [b1, b2, b3] = [b1, b2, b3].map(v => v && /^data:/i.test(v) ? null : v);
       const slides = document.querySelectorAll('#heroSlider .slide');
       if (b1 && slides[0]) slides[0].src = b1;
       if (b2 && slides[1]) slides[1].src = b2;
@@ -1642,6 +1644,8 @@ const INITIAL_CITIES = [
       if (typeof google !== 'undefined' && google.script && google.script.run) {
         google.script.run.withSuccessHandler(function(config) {
           if (!config) return;
+          // Banner yang dikosongkan admin ikut hilang dari cache pengunjung.
+          [1, 2, 3].forEach(n => { if (config['HERO_BANNER_' + n] === '') localStorage.removeItem('kamawak_hero_' + n); });
           if (config.HERO_BANNER_1 && slides[0]) { slides[0].src = config.HERO_BANNER_1; localStorage.setItem("kamawak_hero_1", config.HERO_BANNER_1); }
           if (config.HERO_BANNER_2 && slides[1]) { slides[1].src = config.HERO_BANNER_2; localStorage.setItem("kamawak_hero_2", config.HERO_BANNER_2); }
           if (config.HERO_BANNER_3 && slides[2]) { slides[2].src = config.HERO_BANNER_3; localStorage.setItem("kamawak_hero_3", config.HERO_BANNER_3); }
@@ -1659,6 +1663,7 @@ const INITIAL_CITIES = [
           if (config.KARTU_KOTA) {
             let strVal = typeof config.KARTU_KOTA === 'string' ? config.KARTU_KOTA : JSON.stringify(config.KARTU_KOTA);
             localStorage.setItem("kamawak_kartu_kota", strVal);
+            localStorage.setItem("kamawak_kartu_kota_server", "1");
             muatKoleksiTag();
           }
 
@@ -1673,7 +1678,9 @@ const INITIAL_CITIES = [
 
           if (config.PROFIL_NO_WA) {
             let cs = document.querySelector('.floating-cs');
-            if(cs) cs.href = "https://wa.me/" + config.PROFIL_NO_WA + "?text=Halo%20Admin%20Kamawak,%20saya%20butuh%20bantuan.";
+            // Sheets membuang angka 0 di depan, jadi 08xx tersimpan sebagai 8xx.
+            let wa = String(config.PROFIL_NO_WA).replace(/[^0-9]/g, '').replace(/^0/, '62').replace(/^8/, '628');
+            if(cs) cs.href = "https://wa.me/" + wa + "?text=Halo%20Admin%20Kamawak,%20saya%20butuh%20bantuan.";
           }
           if (config.STATS_ROW) {
             let strVal = typeof config.STATS_ROW === 'string' ? config.STATS_ROW : JSON.stringify(config.STATS_ROW);
@@ -1775,13 +1782,16 @@ const INITIAL_CITIES = [
           };
         });
 
+        // Daftar dari server dipakai apa adanya (kartu yang dihapus/nonaktif tidak dimunculkan lagi).
+        let dariServer = localStorage.getItem("kamawak_kartu_kota_server") === "1";
+
         // Jika memori lokal belum memiliki Alahan Panjang, tambahkan otomatis
         let hasAlahan = list.some(k => String(k.nama || '').toLowerCase().includes('alahan panjang'));
-        if (!hasAlahan) {
+        if (!dariServer && !hasAlahan) {
           list.splice(1, 0, { nama: "Alahan Panjang", label: "Alahan Panjang", subtag: "Danau Diatas & Cabin Dingin", img: "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400&auto=format&fit=crop", status: "Aktif" });
         }
         let hasSolok = list.some(k => String(k.nama || '').toLowerCase().includes('solok'));
-        if (!hasSolok) {
+        if (!dariServer && !hasSolok) {
           list.splice(2, 0, { nama: "Solok", label: "Solok", subtag: "Danau Kembar & Pesona Alam", img: "https://images.unsplash.com/photo-1501785888041-af3ef285b470?q=80&w=400&auto=format&fit=crop", status: "Aktif" });
         }
 
@@ -1796,6 +1806,8 @@ const INITIAL_CITIES = [
         }
 
         let safeMaster = Array.isArray(dataMaster) ? dataMaster : [];
+
+        let aman = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
         let html = list.map((k, idx) => {
           let count = 0;
@@ -1829,11 +1841,11 @@ const INITIAL_CITIES = [
           }
 
           return `
-            <div class="city-card ${idx === 0 ? 'city-active' : ''}" onclick="filterKota('${k.nama}', this)" title="Lihat wisata di ${k.label || k.nama}">
-              <img src="${k.img || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=400'}" alt="${k.label || k.nama}" onerror="this.src='https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=400'">
+            <div class="city-card ${idx === 0 ? 'city-active' : ''}" data-kota="${aman(k.nama)}" onclick="filterKota(this.dataset.kota, this)" title="Lihat wisata di ${aman(k.label || k.nama)}">
+              <img src="${aman(k.img || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=400')}" alt="${aman(k.label || k.nama)}" onerror="this.src='https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=400'">
               ${badgeHtml}
               <div class="city-overlay">
-                <span class="city-name">${k.label || k.nama}</span>
+                <span class="city-name">${aman(k.label || k.nama)}</span>
               </div>
             </div>
           `;

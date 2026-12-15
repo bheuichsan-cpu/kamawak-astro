@@ -2458,20 +2458,15 @@ window.simpanFasilitasBeranda = function() {
     { judul: document.getElementById('trustJudul2') ? document.getElementById('trustJudul2').value.trim() : '', desc: document.getElementById('trustDesc2') ? document.getElementById('trustDesc2').value.trim() : '' },
     { judul: document.getElementById('trustJudul3') ? document.getElementById('trustJudul3').value.trim() : '', desc: document.getElementById('trustDesc3') ? document.getElementById('trustDesc3').value.trim() : '' }
   ];
-  localStorage.setItem('kamawak_stats_row', JSON.stringify(stats));
-  localStorage.setItem('kamawak_trust_section', JSON.stringify(trust));
-
-  if (typeof google !== 'undefined' && google.script && google.script.run) {
-    let settings = [
-      { key: "STATS_ROW", value: JSON.stringify(stats), desc: "Live Stats Beranda" },
-      { key: "TRUST_SECTION", value: JSON.stringify(trust), desc: "Trust Section Beranda" }
-    ];
-    google.script.run.withSuccessHandler(function() {
-      Swal.fire('Berhasil Disimpan', 'Pengaturan Fasilitas & Keunggulan Beranda berhasil diperbarui dan disinkronkan!', 'success');
-    }).simpanPengaturanForm(settings);
-  } else {
-    Swal.fire('Berhasil Disimpan', 'Pengaturan Fasilitas & Keunggulan Beranda berhasil disimpan secara lokal!', 'success');
-  }
+  let settings = [
+    { key: "STATS_ROW", value: JSON.stringify(stats), desc: "Live Stats Beranda" },
+    { key: "TRUST_SECTION", value: JSON.stringify(trust), desc: "Trust Section Beranda" }
+  ];
+  kirimTampilan(settings, null, function() {
+    simpanLokal('kamawak_stats_row', JSON.stringify(stats));
+    simpanLokal('kamawak_trust_section', JSON.stringify(trust));
+    Swal.fire('Berhasil Disimpan', 'Pengaturan Fasilitas & Keunggulan Beranda berhasil diperbarui dan disinkronkan!', 'success');
+  });
 };
 
 window.muatFasilitasBeranda = function() {
@@ -3513,7 +3508,7 @@ window.previewTagUrl = function(url) {
   let img = document.getElementById('imgTagPreview');
   let txt = document.getElementById('txtTagPreview');
   if (url && url.trim() !== '') {
-    img.src = url.trim();
+    img.src = urlGambar(url);
     img.style.display = 'block';
     txt.style.display = 'none';
   } else {
@@ -3741,11 +3736,11 @@ function renderTabelPintasanKota(list) {
     return `
       <tr>
         <td style="text-align: center; padding: 8px;">
-          <img src="${imgFoto}" alt="${item.label || item.nama}" style="width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid #E5E7EB;" onerror="this.src='https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400';">
+          <img src="${escDraf(imgFoto)}" alt="${escDraf(item.label || item.nama)}" style="width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid #E5E7EB;" onerror="this.src='https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=400';">
         </td>
-        <td style="font-weight: 600; color: var(--text-dark);">${item.nama}</td>
-        <td>${item.label || item.nama}</td>
-        <td><span style="font-size:12px; color:#4B5563;">${subtagStr}</span></td>
+        <td style="font-weight: 600; color: var(--text-dark);">${escDraf(item.nama)}</td>
+        <td>${escDraf(item.label || item.nama)}</td>
+        <td><span style="font-size:12px; color:#4B5563;">${escDraf(subtagStr)}</span></td>
         <td>${badge}</td>
         <td style="text-align: center; white-space: nowrap;">
           <button onclick="editPintasanTag(${idx})" style="background:#EFF6FF; color:#2563EB; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600; margin-right:6px;" title="Ubah Nama/Foto">
@@ -3785,7 +3780,7 @@ window.simpanPintasanTag = function() {
   let nama = document.getElementById('tagName').value.trim();
   let label = document.getElementById('tagLabel').value.trim();
   let subtag = document.getElementById('tagSub') ? document.getElementById('tagSub').value.trim() : "";
-  let url = document.getElementById('tagFotoUrl').value.trim();
+  let url = urlGambar(document.getElementById('tagFotoUrl').value);
   let editIdx = parseInt(document.getElementById('tagEditIndex').value, 10);
 
   if (!nama) {
@@ -3850,7 +3845,7 @@ window.editPintasanTag = function(idx) {
   document.getElementById('tagFotoUrl').value = item.img || item.foto || '';
   window.previewTagUrl(item.img || item.foto || '');
 
-  document.getElementById('judulFormTag').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Edit Kartu: ${item.label || item.nama}`;
+  document.getElementById('judulFormTag').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Edit Kartu: ${escDraf(item.label || item.nama)}`;
   document.getElementById('badgeModeTag').innerText = "Mode: Edit Kartu";
   document.getElementById('badgeModeTag').style.background = "#DBEAFE";
   document.getElementById('badgeModeTag').style.color = "#1D4ED8";
@@ -3920,7 +3915,7 @@ window.toggleStatusPintasanTag = function(idx) {
   if (!list[idx]) return;
 
   list[idx].status = (list[idx].status === 'Nonaktif') ? 'Aktif' : 'Nonaktif';
-  simpanDaftarPintasanServer(list, `Status kartu "${list[idx].label || list[idx].nama}" diubah menjadi ${list[idx].status}.`);
+  simpanDaftarPintasanServer(list, `Status kartu "${escDraf(list[idx].label || list[idx].nama)}" diubah menjadi ${list[idx].status}.`);
 };
 
 window.resetTagKotaDefault = function() {
@@ -4173,13 +4168,48 @@ window.hapusKas = async function(id) {
     }
 };
 
+// Link "Bagikan" Google Drive bukan gambar langsung; ubah ke alamat gambarnya.
+function urlGambar(u) {
+  let s = String(u || '').trim();
+  let m = s.match(/^https?:\/\/drive\.google\.com\/(?:file\/(?:u\/\d+\/)?d\/|(?:open|uc|thumbnail)\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/);
+  return m ? 'https://lh3.googleusercontent.com/d/' + m[1] : s;
+}
+
+function normalWA(n) {
+  let d = String(n == null ? '' : n).replace(/[^0-9]/g, '');
+  if (d.startsWith('0')) return '62' + d.slice(1);
+  return d.startsWith('8') ? '62' + d : d;
+}
+
+function simpanLokal(kunci, nilai) {
+  try { localStorage.setItem(kunci, nilai); } catch (e) {}
+}
+
+// "Berhasil" hanya bila server menjawab success: true.
+function kirimTampilan(data, info, saatBerhasil) {
+  let gagal = () => {
+    if (info) info.innerText = '';
+    Swal.fire('Belum tersimpan', 'Server tidak mengonfirmasi simpanan. Muat ulang beranda untuk memastikan. Isian masih ada di form, coba lagi sebelum pindah tab.', 'error');
+  };
+  if (typeof google === 'undefined' || !google.script || !google.script.run) return gagal();
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || res.success !== true) return gagal();
+      if (info) info.innerText = '';
+      saatBerhasil();
+    })
+    .withFailureHandler(gagal)
+    .simpanPengaturanForm(data);
+}
+
 window.previewHero = function(num, url) {
     let img = document.getElementById('imgHero' + num);
     let txt = document.getElementById('txtHero' + num);
     let btnHapus = document.getElementById('btnHapusHero' + num);
     let badge = document.getElementById('heroBadge' + num);
     if(url && url.trim() !== '') {
-        img.src = url.trim();
+        url = urlGambar(url);
+        img.src = url;
         img.style.display = 'block';
         txt.style.display = 'none';
         if(btnHapus) btnHapus.style.display = 'flex';
@@ -4236,6 +4266,12 @@ window.uploadHeroFile = function(num) {
         
         previewHero(num, base64Full);
 
+        let gagalUnggah = function() {
+            fileInput.value = "";
+            previewHero(num, document.getElementById('heroBanner' + num).value);
+            if(msg) { msg.style.color = "#EF4444"; msg.innerText = "Foto belum terunggah, banner tidak berubah. Pakai isian URL lalu tekan Simpan."; }
+        };
+
         let dataObj = {
             bannerIndex: num,
             fotoBase64: base64Data,
@@ -4250,27 +4286,16 @@ window.uploadHeroFile = function(num) {
                         let driveUrl = res.url;
                         document.getElementById('heroBanner' + num).value = driveUrl;
                         previewHero(num, driveUrl);
-                        localStorage.setItem("kamawak_hero_" + num, driveUrl);
+                        simpanLokal("kamawak_hero_" + num, driveUrl);
                         if(msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check-circle"></i> Berhasil disimpan di Google Drive!'; }
                     } else {
-                        let fallbackUrl = base64Full;
-                        document.getElementById('heroBanner' + num).value = fallbackUrl;
-                        localStorage.setItem("kamawak_hero_" + num, fallbackUrl);
-                        if(msg) { msg.style.color = "#F59E0B"; msg.innerText = "Tersimpan lokal di browser."; }
+                        gagalUnggah();
                     }
                 })
-                .withFailureHandler(function(err) {
-                    let fallbackUrl = base64Full;
-                    document.getElementById('heroBanner' + num).value = fallbackUrl;
-                    localStorage.setItem("kamawak_hero_" + num, fallbackUrl);
-                    if(msg) { msg.style.color = "#F59E0B"; msg.innerText = "Tersimpan lokal di browser."; }
-                })
+                .withFailureHandler(gagalUnggah)
                 .uploadHeroBanner(dataObj);
         } else {
-            let fallbackUrl = base64Full;
-            document.getElementById('heroBanner' + num).value = fallbackUrl;
-            localStorage.setItem("kamawak_hero_" + num, fallbackUrl);
-            if(msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check"></i> Foto berhasil dimuat lokal.'; }
+            gagalUnggah();
         }
     };
     reader.readAsDataURL(file);
@@ -4288,38 +4313,19 @@ window.hapusHeroBanner = function(num) {
 };
 
 window.simpanFotoBanner = function() {
-    let b1 = document.getElementById('heroBanner1').value.trim();
-    let b2 = document.getElementById('heroBanner2').value.trim();
-    let b3 = document.getElementById('heroBanner3').value.trim();
+    let isian = [1, 2, 3].map(n => urlGambar(document.getElementById('heroBanner' + n).value));
     let info = document.getElementById('heroBannerInfo');
+    if (isian.some(adalahBase64)) {
+        Swal.fire('Foto belum terunggah', 'Belum disimpan. Isian banner harus berupa URL foto.', 'error');
+        return;
+    }
     info.innerText = "Menyimpan foto banner...";
     info.style.color = "var(--text-gray)";
 
-    let data = [
-        { key: "HERO_BANNER_1", value: b1 },
-        { key: "HERO_BANNER_2", value: b2 },
-        { key: "HERO_BANNER_3", value: b3 }
-    ];
-
-    localStorage.setItem("kamawak_hero_1", b1);
-    localStorage.setItem("kamawak_hero_2", b2);
-    localStorage.setItem("kamawak_hero_3", b3);
-
-    if (typeof google !== 'undefined' && google.script && google.script.run) {
-        google.script.run
-            .withSuccessHandler(function(res) {
-                Swal.fire("Berhasil", "Foto banner paling atas berhasil diperbarui dan disinkronkan!", "success");
-                info.innerText = "";
-            })
-            .withFailureHandler(function(err) {
-                Swal.fire("Tersimpan Lokal", "Foto banner tersimpan di browser.", "info");
-                info.innerText = "";
-            })
-            .simpanPengaturanForm(data);
-    } else {
-        Swal.fire("Berhasil", "Foto banner paling atas berhasil diperbarui dan disimpan!", "success");
-        info.innerText = "";
-    }
+    kirimTampilan(isian.map((v, i) => ({ key: "HERO_BANNER_" + (i + 1), value: v })), info, function() {
+        isian.forEach((v, i) => simpanLokal("kamawak_hero_" + (i + 1), v));
+        Swal.fire("Berhasil", "Foto banner paling atas berhasil diperbarui dan disinkronkan!", "success");
+    });
 };
 
 window.previewProfLogo = function(url) {
@@ -4328,7 +4334,8 @@ window.previewProfLogo = function(url) {
   let btn = document.getElementById('btnHapusProfLogo');
   let badge = document.getElementById('profLogoBadge');
   if (url && url.trim() !== '') {
-    img.src = url.trim();
+    url = urlGambar(url);
+    img.src = url;
     img.style.display = 'block';
     txt.style.display = 'none';
     if(btn) btn.style.display = 'flex';
@@ -4384,6 +4391,12 @@ window.uploadProfLogoFile = function(input) {
 
     previewProfLogo(base64Full);
 
+    let gagalUnggah = function() {
+      input.value = '';
+      previewProfLogo(document.getElementById('profLogoUrl').value);
+      if(msg) { msg.style.color = "#EF4444"; msg.innerText = "Logo belum terunggah, tidak ada yang berubah. Pakai isian URL."; }
+    };
+
     let dataObj = {
       fotoBase64: base64Data,
       fotoType: file.type || "image/png",
@@ -4397,31 +4410,17 @@ window.uploadProfLogoFile = function(input) {
             let driveUrl = res.url;
             document.getElementById('profLogoUrl').value = driveUrl;
             previewProfLogo(driveUrl);
-            localStorage.setItem("kamawak_prof_logo", driveUrl);
+            simpanLokal("kamawak_prof_logo", driveUrl);
             updateNavbarLogo();
             if(msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check-circle"></i> Logo berhasil tersimpan di Google Drive!'; }
           } else {
-            let fallbackUrl = base64Full;
-            document.getElementById('profLogoUrl').value = fallbackUrl;
-            localStorage.setItem("kamawak_prof_logo", fallbackUrl);
-            updateNavbarLogo();
-            if(msg) { msg.style.color = "#F59E0B"; msg.innerText = "Logo tersimpan lokal di browser."; }
+            gagalUnggah();
           }
         })
-        .withFailureHandler(function(err) {
-          let fallbackUrl = base64Full;
-          document.getElementById('profLogoUrl').value = fallbackUrl;
-          localStorage.setItem("kamawak_prof_logo", fallbackUrl);
-          updateNavbarLogo();
-          if(msg) { msg.style.color = "#F59E0B"; msg.innerText = "Logo tersimpan lokal di browser."; }
-        })
+        .withFailureHandler(gagalUnggah)
         .uploadFotoDrive(dataObj);
     } else {
-      let fallbackUrl = base64Full;
-      document.getElementById('profLogoUrl').value = fallbackUrl;
-      localStorage.setItem("kamawak_prof_logo", fallbackUrl);
-      updateNavbarLogo();
-      if(msg) { msg.style.color = "#10B981"; msg.innerHTML = '<i class="fa-solid fa-check"></i> Logo dimuat secara lokal.'; }
+      gagalUnggah();
     }
   };
   reader.readAsDataURL(file);
@@ -4432,7 +4431,7 @@ window.previewProfLogoUrl = function(url) {
   let fileInput = document.getElementById('profLogoFile');
   if(fileInput) fileInput.value = "";
   if(url && url.trim() !== "") {
-    localStorage.setItem("kamawak_prof_logo", url.trim());
+    simpanLokal("kamawak_prof_logo", urlGambar(url));
     updateNavbarLogo();
   }
 };
@@ -4465,10 +4464,10 @@ window.updateNavbarLogo = function() {
 };
 
 window.simpanProfilUsaha = function() {
-    let logoUrl = document.getElementById('profLogoUrl') ? document.getElementById('profLogoUrl').value.trim() : "";
+    let logoUrl = document.getElementById('profLogoUrl') ? urlGambar(document.getElementById('profLogoUrl').value) : "";
     let nama = document.getElementById('profNamaUsaha').value.trim();
     let tagline = document.getElementById('profTagline').value.trim();
-    let wa = document.getElementById('profNoWA').value.trim();
+    let wa = normalWA(document.getElementById('profNoWA').value);
     let email = document.getElementById('profEmail').value.trim();
     let alamat = document.getElementById('profAlamat').value.trim();
     let deskripsi = document.getElementById('profDeskripsi').value.trim();
@@ -4476,6 +4475,10 @@ window.simpanProfilUsaha = function() {
     let tiktok = document.getElementById('profTikTok').value.trim();
     let fb = document.getElementById('profFB').value.trim();
 
+    if (adalahBase64(logoUrl)) {
+        Swal.fire('Logo belum terunggah', 'Belum disimpan. Isian logo harus berupa URL gambar.', 'error');
+        return;
+    }
     let info = document.getElementById('profInfo');
     info.innerText = "Menyinkronkan profil usaha...";
     info.style.color = "var(--text-gray)";
@@ -4493,37 +4496,19 @@ window.simpanProfilUsaha = function() {
         { key: "PROFIL_FB", value: fb }
     ];
 
-    localStorage.setItem("kamawak_prof_logo", logoUrl);
-    localStorage.setItem("kamawak_prof_nama", nama);
-    localStorage.setItem("kamawak_prof_tagline", tagline);
-    localStorage.setItem("kamawak_prof_wa", wa);
-    localStorage.setItem("kamawak_prof_email", email);
-    localStorage.setItem("kamawak_prof_alamat", alamat);
-    localStorage.setItem("kamawak_prof_deskripsi", deskripsi);
-    localStorage.setItem("kamawak_prof_ig", ig);
-    localStorage.setItem("kamawak_prof_tiktok", tiktok);
-    localStorage.setItem("kamawak_prof_fb", fb);
-
-    updateNavbarLogo();
-
-    if (typeof google !== 'undefined' && google.script && google.script.run) {
-        google.script.run
-            .withSuccessHandler(function(res) {
-                Swal.fire("Berhasil", "Profil usaha & Logo berhasil disinkronkan ke seluruh sistem!", "success");
-                info.innerText = "";
-            })
-            .withFailureHandler(function(err) {
-                Swal.fire("Tersimpan Lokal", "Profil usaha disimpan di browser lokal.", "info");
-                info.innerText = "";
-            })
-            .simpanPengaturanForm(data);
-    } else {
+    kirimTampilan(data, info, function() {
+        let lokal = { logo: logoUrl, nama: nama, tagline: tagline, wa: wa, email: email, alamat: alamat, deskripsi: deskripsi, ig: ig, tiktok: tiktok, fb: fb };
+        Object.keys(lokal).forEach(k => simpanLokal("kamawak_prof_" + k, lokal[k]));
+        updateNavbarLogo();
         Swal.fire("Berhasil", "Profil usaha & Logo berhasil disinkronkan ke seluruh sistem!", "success");
-        info.innerText = "";
-    }
+    });
 };
 
 window.muatPengaturan = function() {
+    // Sisa data gambar dari unggahan yang gagal (hanya ada di browser ini) dibuang.
+    ["kamawak_hero_1", "kamawak_hero_2", "kamawak_hero_3", "kamawak_prof_logo"].forEach(k => {
+        if (adalahBase64(localStorage.getItem(k))) localStorage.removeItem(k);
+    });
     let b1 = localStorage.getItem("kamawak_hero_1") || "";
     let b2 = localStorage.getItem("kamawak_hero_2") || "";
     let b3 = localStorage.getItem("kamawak_hero_3") || "";

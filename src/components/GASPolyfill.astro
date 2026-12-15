@@ -12,7 +12,12 @@
            try {
              const argsJson = JSON.stringify(args);
              let res;
-             if (argsJson.length > 800) {
+             // Skrip server yang terpasang tidak punya doPost, jadi kiriman panjang lewat POST selalu gagal.
+             // Isian tampilan publik (teks dan URL) masih muat di GET; server menolak URL yang terlalu panjang.
+             // Kunci lain (pembayaran, voucher, unggahan) tidak diubah jalurnya.
+             const tampilanSaja = prop === 'simpanPengaturanForm' && Array.isArray(args[0]) && args[0].length > 0 &&
+               args[0].every(d => d && /^(KARTU_KOTA|STATS_ROW|TRUST_SECTION|HERO_BANNER_[1-3]|PROFIL_[A-Z_]+)$/.test(d.key));
+             if (argsJson.length > 800 && !(tampilanSaja && API_URL.length + encodeURIComponent(argsJson).length <= 7900)) {
                res = await fetch(API_URL, {
                  method: 'POST',
                  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
