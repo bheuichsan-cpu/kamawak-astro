@@ -853,18 +853,9 @@ import BottomNav from '../components/BottomNav.astro';
         </div>
 
         <!-- 2. Pilih Paket -->
-        <div class="form-group">
+        <div class="form-group" id="blokPaket" style="display:none;">
           <label>Pilih Tipe Paket</label>
-          <div class="package-grid">
-            <div class="package-box active" id="pkgReguler" onclick="pilihPaket('reguler')">
-              <div class="pkg-title">Paket Reguler</div>
-              <div class="pkg-price">Harga Standar</div>
-            </div>
-            <div class="package-box" id="pkgVIP" onclick="pilihPaket('vip')">
-              <div class="pkg-title">Paket VIP / Premium</div>
-              <div class="pkg-price">+ Rp 250.000 / pax</div>
-            </div>
-          </div>
+          <div class="package-grid"></div>
         </div>
 
         <!-- 3. Jumlah Pax -->
@@ -1053,7 +1044,6 @@ import BottomNav from '../components/BottomNav.astro';
     import { adalahPenginapan, bacaKamar, teksHarga, amanHtml, urlFoto, HARGA_MINIMUM } from '../lib/kamar.js';
     window.kembaliKeHome = kembaliKeHome;
     window.ubahPax = ubahPax;
-    window.pilihPaket = pilihPaket;
     window.pilihPaketDinamis = pilihPaketDinamis;
     window.prosesCheckout = prosesCheckout;
 
@@ -1065,8 +1055,7 @@ import BottomNav from '../components/BottomNav.astro';
     // Variabel state kalkulator & promo
     let dataProduk = {};
     let hargaDasar = 0;
-    let tambahanVIP = 250000;
-    let paketAktif = 'reguler';
+    const paketAktif = 'reguler';
     let paketRawData = '';
     let hargaTambahanPaket = 0; 
     let jumlahPax = 1;
@@ -1379,8 +1368,8 @@ import BottomNav from '../components/BottomNav.astro';
       // Proses Varian Paket Dinamis
       let gridPaket = document.querySelector('.package-grid');
       const pakaiKamar = adalahPenginapan(data.kategori) && bacaKamar(data.varian).kamar.length > 0;
-      if(!pakaiKamar && gridPaket && data.varian && data.varian.trim() !== "" && !data.varian.startsWith('KAMAR:')) {
-          let varHtml = "";
+      let varHtml = "";
+      if(!pakaiKamar && data.varian && data.varian.trim() !== "" && !data.varian.startsWith('KAMAR:')) {
           let vars = data.varian.split(',');
           vars.forEach((v, idx) => {
               let parts = v.split(':');
@@ -1393,8 +1382,12 @@ import BottomNav from '../components/BottomNav.astro';
                             <div class="pkg-price">${tHargaStr}</div>
                           </div>`;
           });
-          gridPaket.innerHTML = varHtml;
       }
+      // Tanpa data varian/kamar tidak ada pilihan sama sekali (jangan mengarang tipe atau harga).
+      gridPaket.innerHTML = varHtml;
+      document.getElementById('blokPaket').style.display = varHtml ? '' : 'none';
+      paketRawData = '';
+      hargaTambahanPaket = 0;
 
       document.getElementById('uiKategori').innerText = data.kategori || "-";
       document.getElementById('uiNama').innerText = data.nama || "";
@@ -1443,14 +1436,6 @@ import BottomNav from '../components/BottomNav.astro';
         let labelVarian = document.querySelector('.package-grid')?.previousElementSibling;
         if(labelVarian) {
           labelVarian.innerText = "Pilihan Tipe Kamar / Unit";
-        }
-
-        // Jika tidak ada varian khusus, sesuaikan teks default paket
-        if(!data.varian || data.varian.trim() === "") {
-          let pkgReg = document.getElementById('pkgReguler');
-          let pkgVIP = document.getElementById('pkgVIP');
-          if(pkgReg && pkgReg.querySelector('.pkg-title')) pkgReg.querySelector('.pkg-title').innerText = "Standar Room / Unit";
-          if(pkgVIP && pkgVIP.querySelector('.pkg-title')) pkgVIP.querySelector('.pkg-title').innerText = "Deluxe / Family Unit";
         }
         
         // Sembunyikan Total Pembayaran dan Kotak Promo pada Penginapan (karena reservasi langsung via WhatsApp owner)
@@ -1547,13 +1532,6 @@ import BottomNav from '../components/BottomNav.astro';
             labelVarian.innerText = "Pilihan Kategori Tiket / Wahana";
           }
 
-          if(!data.varian || data.varian.trim() === "") {
-            let pkgReg = document.getElementById('pkgReguler');
-            let pkgVIP = document.getElementById('pkgVIP');
-            if(pkgReg && pkgReg.querySelector('.pkg-title')) pkgReg.querySelector('.pkg-title').innerText = "Tiket Masuk Reguler";
-            if(pkgVIP && pkgVIP.querySelector('.pkg-title')) pkgVIP.querySelector('.pkg-title').innerText = "Tiket All-In / Terusan";
-          }
-
           let mobPriceUnit = document.getElementById('mobilePriceUnit');
           if(mobPriceUnit) mobPriceUnit.innerText = '/ tiket';
         } else if (isDokumentasi) {
@@ -1571,13 +1549,6 @@ import BottomNav from '../components/BottomNav.astro';
             labelVarian.innerText = "Pilihan Paket Dokumentasi";
           }
 
-          if(!data.varian || data.varian.trim() === "") {
-            let pkgReg = document.getElementById('pkgReguler');
-            let pkgVIP = document.getElementById('pkgVIP');
-            if(pkgReg && pkgReg.querySelector('.pkg-title')) pkgReg.querySelector('.pkg-title').innerText = "Paket Foto Standar";
-            if(pkgVIP && pkgVIP.querySelector('.pkg-title')) pkgVIP.querySelector('.pkg-title').innerText = "Paket Foto + Drone 4K";
-          }
-
           let mobPriceUnit = document.getElementById('mobilePriceUnit');
           if(mobPriceUnit) mobPriceUnit.innerText = '/ sesi';
         } else if (isOlehOleh) {
@@ -1593,13 +1564,6 @@ import BottomNav from '../components/BottomNav.astro';
           let labelVarian = document.querySelector('.package-grid')?.previousElementSibling;
           if(labelVarian) {
             labelVarian.innerText = "Pilihan Paket Oleh-Oleh";
-          }
-
-          if(!data.varian || data.varian.trim() === "") {
-            let pkgReg = document.getElementById('pkgReguler');
-            let pkgVIP = document.getElementById('pkgVIP');
-            if(pkgReg && pkgReg.querySelector('.pkg-title')) pkgReg.querySelector('.pkg-title').innerText = "Paket Oleh-Oleh Standar";
-            if(pkgVIP && pkgVIP.querySelector('.pkg-title')) pkgVIP.querySelector('.pkg-title').innerText = "Paket Komplit Khas Minang";
           }
 
           let mobPriceUnit = document.getElementById('mobilePriceUnit');
@@ -1867,17 +1831,6 @@ import BottomNav from '../components/BottomNav.astro';
 
     // --- LOGIKA KALKULATOR CERDAS ---
     
-    function pilihPaket(jenis) {
-      paketAktif = jenis;
-      document.getElementById('pkgReguler').classList.remove('active');
-      document.getElementById('pkgVIP').classList.remove('active');
-      
-      if(jenis === 'reguler') document.getElementById('pkgReguler').classList.add('active');
-      else document.getElementById('pkgVIP').classList.add('active');
-      
-      hitungTotal();
-    }
-
     // ---------- TIPE KAMAR ----------
     let daftarKamar = [];
     let kamarAktif = null;
@@ -1888,6 +1841,7 @@ import BottomNav from '../components/BottomNav.astro';
       const kartu = document.getElementById('kamarGrid');
       if (!daftarKamar.length || !grid || !kartu) return;
 
+      document.getElementById('blokPaket').style.display = '';
       const label = grid.previousElementSibling;
       if (label) label.innerText = 'Pilihan Tipe Kamar / Unit';
 
@@ -1981,11 +1935,7 @@ import BottomNav from '../components/BottomNav.astro';
     }
     
     function hitungTotal() {
-      let hargaPerOrang = hargaDasar;
-      if(paketAktif === 'vip') {
-        hargaPerOrang += tambahanVIP; // Tambah 250rb jika VIP
-      }
-      hargaPerOrang += hargaTambahanPaket;
+      let hargaPerOrang = hargaDasar + hargaTambahanPaket;
       
       let subtotal = hargaPerOrang * jumlahPax;
       
@@ -2052,7 +2002,7 @@ import BottomNav from '../components/BottomNav.astro';
       btn.innerText = "Memproses Pesanan...";
       btn.disabled = true;
 
-      let subtotal = (hargaDasar + (paketAktif === 'vip' ? tambahanVIP : 0) + hargaTambahanPaket) * jumlahPax;
+      let subtotal = (hargaDasar + hargaTambahanPaket) * jumlahPax;
       let totalAkhir = Math.max(0, subtotal - nominalDiskonPromo);
 
       let payload = {
@@ -2688,7 +2638,7 @@ import BottomNav from '../components/BottomNav.astro';
         return;
       }
 
-      let hargaPerOrang = hargaDasar + (paketAktif === 'vip' ? tambahanVIP : 0) + hargaTambahanPaket;
+      let hargaPerOrang = hargaDasar + hargaTambahanPaket;
       let subtotal = hargaPerOrang * jumlahPax;
 
       const daftarPromo = getDaftarPromoTersedia();
