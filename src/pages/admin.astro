@@ -700,7 +700,13 @@ import BottomNav from '../components/BottomNav.astro';
             </div>
           </div>
         </div>
-        <div class="form-group full-width" style="background: #FFF4ED; padding: 15px; border-radius: 8px; border-left: 4px solid var(--primary);">
+        <div class="form-group full-width" id="kamarEditor" style="display:none; background: #F8FAFC; padding: 15px; border-radius: 8px; border-left: 4px solid var(--primary);">
+          <label style="color:var(--primary); font-weight:600;"><i class="fa-solid fa-bed"></i> Tipe Kamar</label>
+          <small style="color:var(--text-gray); font-size:12px; display:block; margin-bottom:10px;">Tampil di halaman villa. Harga di bawah Rp 50.000 atau kosong ditampilkan sebagai "Tanya harga". Kolom Harga produk di atas tetap dipakai untuk kartu di beranda (isi dengan harga kamar termurah). Perubahan baru tersimpan setelah menekan tombol simpan produk di bawah.</small>
+          <div id="kamarList"></div>
+          <button type="button" class="btn-admin" id="btnTambahKamar" style="background: var(--primary);">+ Tambah Tipe Kamar</button>
+        </div>
+        <div class="form-group full-width" id="blokVarian" style="background: #FFF4ED; padding: 15px; border-radius: 8px; border-left: 4px solid var(--primary);">
           <label style="color:var(--primary); font-weight:600;"><i class="fa-solid fa-tags"></i> Variasi Paket & Split Payment Engine</label>
           <input type="text" id="cmsVarian" class="form-control" placeholder="Reguler:0, Bundling VIP:250000[M-001:150000,M-002:100000]">
           <small style="color:var(--text-gray); font-size:12px;">Format Biasa: <code>Nama:Harga</code>. Format Split: <code>Nama:Harga[ID_Owner1:Jatah1, ID_Owner2:Jatah2]</code></small>
@@ -1650,6 +1656,7 @@ import BottomNav from '../components/BottomNav.astro';
 
   <script>
 import { supabase, ambilProfilSaya, simpanSesiLokal, keluarAkun } from '../lib/supabase.js';
+import { adalahPenginapan, bacaKamar, tulisKamar, punyaIsi, amanHtml, urlFoto } from '../lib/kamar.js';
 const BASE_URL = "";
 
 window.switchTab = function(tabId) {
@@ -2489,6 +2496,120 @@ window.muatFasilitasBeranda = function() {
   } catch(e) {}
 };
 
+// ---------- EDITOR TIPE KAMAR ----------
+// Nilai akhirnya ditulis ke #cmsVarian, jadi alur simpan/edit/reset yang lama tetap dipakai.
+let kamarDraf = [];
+
+function tampilkanBlokKamar() {
+  const editor = document.getElementById('kamarEditor');
+  const blok = document.getElementById('blokVarian');
+  if (!editor || !blok) return;
+  const nilai = document.getElementById('cmsVarian').value;
+  const pakai = !bacaKamar(nilai).lain && (adalahPenginapan(document.getElementById('cmsKategori').value) || nilai.startsWith('KAMAR:'));
+  editor.style.display = pakai ? '' : 'none';
+  blok.style.display = pakai ? 'none' : '';
+}
+
+function muatEditorKamar() {
+  if (!document.getElementById('cmsVarian')) return;
+  kamarDraf = bacaKamar(document.getElementById('cmsVarian').value).kamar;
+  gambarEditorKamar();
+  tampilkanBlokKamar();
+}
+
+function catatKamar() {
+  document.getElementById('cmsVarian').value = tulisKamar(kamarDraf);
+}
+
+function gambarEditorKamar() {
+  const list = document.getElementById('kamarList');
+  if (!list) return;
+  const isian = (i, kunci, label, contoh, nilai, mode = 'text') =>
+    `<label style="font-size:12px;">${label}<input type="text" inputmode="${mode}" class="form-control" data-i="${i}" data-k="${kunci}" placeholder="${contoh}" value="${amanHtml(nilai)}"></label>`;
+  list.innerHTML = kamarDraf.map((k, i) => {
+    const foto = urlFoto(k.foto);
+    return `<div style="background:#fff; border:1px solid #E5E7EB; border-radius:10px; padding:12px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong>Kamar ${i + 1}</strong>
+        <button type="button" data-hapus="${i}" style="background:none; border:none; color:#DC2626; font-weight:700; cursor:pointer; min-height:36px;"><i class="fa-solid fa-trash"></i> Hapus</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(200px,100%), 1fr)); gap:8px;">
+        ${isian(i, 'nama', 'Nama tipe kamar *', 'Nama tipe kamar', k.nama)}
+        ${isian(i, 'harga', 'Harga per malam (Rp)', 'Angka saja', k.harga || '', 'numeric')}
+        ${isian(i, 'kapasitas', 'Kapasitas', 'Jumlah orang', k.kapasitas)}
+        <label style="font-size:12px;">View
+          <select class="form-control" data-i="${i}" data-k="view">
+            <option value="">Tidak disebut</option>
+            <option value="ada"${k.view === 'ada' ? ' selected' : ''}>Ada view</option>
+            <option value="tidak"${k.view === 'tidak' ? ' selected' : ''}>Tidak ada view</option>
+          </select>
+        </label>
+      </div>
+      <label style="font-size:12px; display:block; margin-top:8px;">Fasilitas (pisahkan dengan koma)<input type="text" class="form-control" data-i="${i}" data-k="fasilitas" value="${amanHtml(k.fasilitas)}"></label>
+      <label style="font-size:12px; display:block; margin-top:8px;">Keterangan<textarea class="form-control" rows="2" data-i="${i}" data-k="keterangan">${amanHtml(k.keterangan)}</textarea></label>
+      <label style="font-size:12px; display:block; margin-top:8px;">Foto kamar (unggah dari HP/laptop, atau tempel tautan)
+        <input type="file" accept="image/*" class="form-control" data-unggah="${i}">
+        <input type="text" class="form-control" style="margin-top:6px;" data-i="${i}" data-k="foto" placeholder="https://..." value="${amanHtml(k.foto.startsWith('data:') ? '' : k.foto)}">
+      </label>
+      ${foto ? `<div style="margin-top:8px; display:flex; gap:10px; align-items:center;"><img src="${amanHtml(foto)}" alt="" style="width:96px; height:64px; object-fit:cover; border-radius:6px;"><button type="button" data-buang="${i}" style="background:none; border:none; color:#DC2626; cursor:pointer;">Buang foto</button></div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+(function pasangEditorKamar() {
+  const list = document.getElementById('kamarList');
+  if (!list) return;
+  const ketik = e => {
+    const el = e.target;
+    if (!el.dataset.k) return;
+    kamarDraf[el.dataset.i][el.dataset.k] = el.value;
+    catatKamar();
+  };
+  list.addEventListener('input', ketik);
+  list.addEventListener('change', async e => {
+    const el = e.target;
+    if (el.dataset.unggah !== undefined) {
+      const k = kamarDraf[el.dataset.unggah];
+      if (!el.files || !el.files[0]) return;
+      const hasil = await window.compressImageClient(el.files[0], 550, 0.55);
+      if (!kamarDraf.includes(k)) return; // admin sudah pindah ke produk lain
+      if (!hasil) { Swal.fire('Perhatian', 'Foto tidak bisa dibaca. Coba foto JPG atau PNG.', 'warning'); return; }
+      k.foto = hasil;
+      catatKamar();
+      gambarEditorKamar();
+      return;
+    }
+    ketik(e);
+    if (el.dataset.k === 'foto') gambarEditorKamar();
+  });
+  list.addEventListener('click', async e => {
+    const hapus = e.target.closest('[data-hapus]');
+    const buang = e.target.closest('[data-buang]');
+    if (buang) {
+      kamarDraf[buang.dataset.buang].foto = '';
+    } else if (hapus) {
+      const k = kamarDraf[hapus.dataset.hapus];
+      if (punyaIsi(k)) {
+        const r = await Swal.fire({ title: 'Hapus tipe kamar?', text: k.nama || 'Kamar tanpa nama', icon: 'warning', showCancelButton: true, confirmButtonText: 'Hapus', cancelButtonText: 'Batal' });
+        if (!r.isConfirmed || !kamarDraf.includes(k)) return;
+      }
+      kamarDraf.splice(kamarDraf.indexOf(k), 1);
+    } else {
+      return;
+    }
+    catatKamar();
+    gambarEditorKamar();
+  });
+  document.getElementById('btnTambahKamar').addEventListener('click', () => {
+    kamarDraf.push({ nama: '', harga: '', kapasitas: '', view: '', fasilitas: '', keterangan: '', foto: '' });
+    gambarEditorKamar();
+    list.querySelector(`[data-i="${kamarDraf.length - 1}"][data-k="nama"]`)?.focus();
+  });
+  // Ganti kategori: baca ulang isi kolom varian supaya ketikan manual tidak tertimpa draf lama
+  document.getElementById('cmsKategori').addEventListener('change', muatEditorKamar);
+  muatEditorKamar();
+})();
+
 window.simpanCMS = async function() {
   let id = document.getElementById('cmsID').value.trim();
   let owner = document.getElementById('cmsIDOwner').value.trim();
@@ -2499,6 +2620,10 @@ window.simpanCMS = async function() {
   
   if(!nama || !kategori || !harga) {
       Swal.fire('Perhatian', 'Nama, Kategori, dan Harga wajib diisi!', 'warning');
+      return;
+  }
+  if (document.getElementById('kamarEditor')?.style.display !== 'none' && kamarDraf.some(k => punyaIsi(k) && !String(k.nama).trim())) {
+      Swal.fire('Perhatian', 'Ada tipe kamar yang belum diberi nama.', 'warning');
       return;
   }
   
@@ -2580,6 +2705,7 @@ window.simpanCMS = async function() {
     if (typeof window.resetCmsFotoPreview === 'function') window.resetCmsFotoPreview();
     if (typeof window.updateFacilityTagHighlights === 'function') window.updateFacilityTagHighlights();
     if (typeof window.updateCardPreviewLanding === 'function') window.updateCardPreviewLanding();
+    muatEditorKamar();
   };
 
   const sqlRLSCode = `ALTER TABLE public.wisata DISABLE ROW LEVEL SECURITY;
@@ -2833,6 +2959,7 @@ window.editProdukCMS = async function(id) {
     const { data, error } = await supabase.from('wisata').select('*').eq('id', id).single();
     if (error && !id.startsWith('local_')) throw error;
     let targetData = data || {};
+    const varianServer = data ? (data.varian || '') : null;
 
     let meta = null;
     try { meta = JSON.parse(localStorage.getItem('kamawak_override_' + id) || localStorage.getItem('kamawak_meta_' + id) || 'null'); } catch(e) {}
@@ -2871,7 +2998,8 @@ window.editProdukCMS = async function(id) {
     if (document.getElementById('cmsFasilitas')) document.getElementById('cmsFasilitas').value = fVal.replace(/\\n/g, '\n');
     if (typeof window.updateFacilityTagHighlights === 'function') window.updateFacilityTagHighlights();
     if (typeof window.updateCardPreviewLanding === 'function') window.updateCardPreviewLanding();
-    if (document.getElementById('cmsVarian')) document.getElementById('cmsVarian').value = targetData.varian || '';
+    if (document.getElementById('cmsVarian')) document.getElementById('cmsVarian').value = (varianServer !== null ? varianServer : targetData.varian) || '';
+    muatEditorKamar();
     if (document.getElementById('cmsTags')) document.getElementById('cmsTags').value = targetData.tags || targetData.penanda || '';
     let iVal = targetData.itinerary || '';
     if (document.getElementById('cmsItinerary')) document.getElementById('cmsItinerary').value = iVal.replace(/\\n/g, '\n');

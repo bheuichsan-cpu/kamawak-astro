@@ -395,6 +395,23 @@ import BottomNav from '../components/BottomNav.astro';
     .pkg-price { font-size: 12px; color: var(--primary); font-weight: 600; }
     .package-box.active .pkg-title { color: var(--primary); }
 
+    /* Tipe Kamar */
+    .kamar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 14px; margin-bottom: 20px; }
+    .kamar-card { border: 2px solid #E5E7EB; border-radius: 14px; overflow: hidden; background: var(--white); display: flex; flex-direction: column; min-width: 0; }
+    .kamar-card.active { border-color: var(--primary); box-shadow: 0 6px 18px rgba(255, 94, 31, 0.15); }
+    .kamar-foto { width: 100%; height: 150px; padding: 0; border: none; background: #F1F5F9; cursor: zoom-in; }
+    .kamar-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .kamar-body { padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; overflow-wrap: anywhere; }
+    .kamar-nama { font-family: 'Poppins', sans-serif; font-weight: 700; font-size: 16px; color: var(--text-dark); }
+    .kamar-harga { font-weight: 700; font-size: 17px; color: var(--primary); }
+    .kamar-harga small { font-weight: 500; font-size: 12px; color: var(--text-gray); }
+    .kamar-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .kamar-chips span { background: #F1F5F9; color: #475569; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; }
+    .kamar-ket { font-size: 13px; color: var(--text-gray); line-height: 1.6; white-space: pre-line; }
+    .kamar-pilih { margin-top: auto; min-height: 44px; border: 1px solid var(--primary); background: var(--white); color: var(--primary); border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .kamar-card.active .kamar-pilih { background: var(--primary); color: var(--white); }
+    .package-grid .package-box { min-width: 0; overflow-wrap: anywhere; }
+
     /* Counter Pax */
     .pax-counter { display: flex; align-items: center; justify-content: space-between; background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 10px; padding: 5px; }
     .btn-qty { background: var(--white); border: 1px solid #E5E7EB; width: 40px; height: 40px; border-radius: 8px; font-size: 18px; font-weight: 600; color: var(--text-dark); cursor: pointer; transition: 0.2s; }
@@ -763,6 +780,12 @@ import BottomNav from '../components/BottomNav.astro';
         <ul class="highlight-list" id="uiFasilitas">
           <!-- Diisi otomatis oleh JS -->
         </ul>
+
+        <!-- TIPE KAMAR (hanya tampil bila penginapan punya data kamar) -->
+        <div id="kamarSection" style="display: none;">
+          <h3>Tipe Kamar</h3>
+          <div class="kamar-grid" id="kamarGrid"></div>
+        </div>
       </div>
 
       <!-- SEKSI ITINERARY / RUNDOWN PERJALANAN -->
@@ -973,7 +996,7 @@ import BottomNav from '../components/BottomNav.astro';
   <!-- STICKY MOBILE BOOKING BAR -->
   <div class="mobile-booking-bar" id="mobileBookingBar">
     <div>
-      <span style="font-size: 10px; color: var(--text-gray); display: block;">Mulai dari</span>
+      <span id="mobilePriceLabel" style="font-size: 10px; color: var(--text-gray); display: block;">Mulai dari</span>
       <span class="mobile-price" id="mobileHargaJual">Rp 0</span>
       <span id="mobilePriceUnit" style="font-size: 10px; color: var(--text-gray);">/ pax</span>
     </div>
@@ -1027,6 +1050,7 @@ import BottomNav from '../components/BottomNav.astro';
 
   <script>
     import { supabase } from '../lib/supabase.js';
+    import { adalahPenginapan, bacaKamar, teksHarga, amanHtml, urlFoto, HARGA_MINIMUM } from '../lib/kamar.js';
     window.kembaliKeHome = kembaliKeHome;
     window.ubahPax = ubahPax;
     window.pilihPaket = pilihPaket;
@@ -1255,6 +1279,7 @@ import BottomNav from '../components/BottomNav.astro';
       (async () => {
         try {
           let data = null;
+          let varianServer;
           if (idProduk.startsWith('local_')) {
             try {
               data = JSON.parse(localStorage.getItem('kamawak_override_' + idProduk) || localStorage.getItem('kamawak_meta_' + idProduk) || 'null');
@@ -1263,6 +1288,7 @@ import BottomNav from '../components/BottomNav.astro';
             const { data: supaData, error } = await supabase.from('wisata').select('*').eq('id', idProduk).single();
             if (error && !localStorage.getItem('kamawak_override_' + idProduk)) throw error;
             data = supaData;
+            if (supaData) varianServer = supaData.varian;
           }
 
           // Sinkronkan metadata lokal & override perubahan admin
@@ -1277,6 +1303,8 @@ import BottomNav from '../components/BottomNav.astro';
               });
             }
           } catch(e) {}
+          // Daftar kamar selalu ikut server, bukan salinan lama di browser admin
+          if (varianServer !== undefined) data.varian = varianServer;
 
           if (data && data.nama) {
             dataProduk = data;
@@ -1350,7 +1378,8 @@ import BottomNav from '../components/BottomNav.astro';
 
       // Proses Varian Paket Dinamis
       let gridPaket = document.querySelector('.package-grid');
-      if(gridPaket && data.varian && data.varian.trim() !== "") {
+      const pakaiKamar = adalahPenginapan(data.kategori) && bacaKamar(data.varian).kamar.length > 0;
+      if(!pakaiKamar && gridPaket && data.varian && data.varian.trim() !== "" && !data.varian.startsWith('KAMAR:')) {
           let varHtml = "";
           let vars = data.varian.split(',');
           vars.forEach((v, idx) => {
@@ -1453,10 +1482,11 @@ import BottomNav from '../components/BottomNav.astro';
              else if(!nomorWA.startsWith('62')) { nomorWA = '62' + nomorWA; }
              
              let activePkg = document.querySelector('.package-box.active .pkg-title')?.innerText || '';
-             let pkgText = activePkg ? `%0APilihan Kamar/Paket: ${activePkg}` : '';
+             let pkgText = activePkg ? `\nPilihan Kamar/Paket: ${activePkg}` : '';
+             if (kamarAktif) pkgText += ` (${teksHarga(kamarAktif.harga)})`;
              
-             let pesan = `Halo, saya melihat *${data.nama}* di Kamawak.%0A%0ARencana Booking:%0ATanggal: ${tgl || 'Segera'}%0AJumlah Tamu: ${pax} Orang${pkgText}%0A%0AApakah masih ada kamar/unit yang tersedia?`;
-             window.open("https://wa.me/" + nomorWA + "?text=" + pesan, '_blank');
+             let pesan = `Halo, saya melihat *${data.nama}* di Kamawak.\n\nRencana Booking:\nTanggal: ${tgl || 'Segera'}\nJumlah Tamu: ${pax} Orang${pkgText}\n\nApakah masih ada kamar/unit yang tersedia?`;
+             window.open("https://wa.me/" + nomorWA + "?text=" + encodeURIComponent(pesan), '_blank');
           };
         }
 
@@ -1582,6 +1612,8 @@ import BottomNav from '../components/BottomNav.astro';
         let btn = document.querySelector('.btn-checkout');
         if(btn) btn.style.marginTop = '0';
       }
+
+      if (pakaiKamar) renderKamar(data);
 
       // Hitung awal
       hitungTotal();
@@ -1844,6 +1876,91 @@ import BottomNav from '../components/BottomNav.astro';
       else document.getElementById('pkgVIP').classList.add('active');
       
       hitungTotal();
+    }
+
+    // ---------- TIPE KAMAR ----------
+    let daftarKamar = [];
+    let kamarAktif = null;
+
+    function renderKamar(data) {
+      daftarKamar = bacaKamar(data.varian).kamar;
+      const grid = document.querySelector('.package-grid');
+      const kartu = document.getElementById('kamarGrid');
+      if (!daftarKamar.length || !grid || !kartu) return;
+
+      const label = grid.previousElementSibling;
+      if (label) label.innerText = 'Pilihan Tipe Kamar / Unit';
+
+      grid.innerHTML = daftarKamar.map((k, i) => `<div class="package-box" data-kamar="${i}" role="button" tabindex="0">
+          <div class="pkg-title">${amanHtml(k.nama)}</div>
+          <div class="pkg-price">${teksHarga(k.harga)}</div>
+        </div>`).join('');
+
+      kartu.innerHTML = daftarKamar.map((k, i) => {
+        const foto = urlFoto(k.foto);
+        const chips = [];
+        if (k.kapasitas) chips.push(`<span><i class="fa-solid fa-user-group"></i> ${amanHtml(/^\d+$/.test(k.kapasitas) ? k.kapasitas + ' orang' : k.kapasitas)}</span>`);
+        if (k.view) chips.push(`<span><i class="fa-solid fa-mountain-sun"></i> ${k.view === 'ada' ? 'Ada view' : 'Tanpa view'}</span>`);
+        k.fasilitas.split(',').map(f => f.trim()).filter(Boolean).forEach(f => chips.push(`<span>${amanHtml(f)}</span>`));
+        return `<div class="kamar-card" data-kartu="${i}">
+          ${foto ? `<button type="button" class="kamar-foto" data-zoom="${i}" aria-label="Perbesar foto ${amanHtml(k.nama)}"><img src="${amanHtml(foto)}" alt="Foto ${amanHtml(k.nama)}" loading="lazy"></button>` : ''}
+          <div class="kamar-body">
+            <div class="kamar-nama">${amanHtml(k.nama)}</div>
+            <div class="kamar-harga">${teksHarga(k.harga)}${k.harga >= HARGA_MINIMUM ? ' <small>/ malam</small>' : ''}</div>
+            ${chips.length ? `<div class="kamar-chips">${chips.join('')}</div>` : ''}
+            ${k.keterangan ? `<div class="kamar-ket">${amanHtml(k.keterangan)}</div>` : ''}
+            <button type="button" class="kamar-pilih" data-pilih="${i}">Pilih kamar ini</button>
+          </div>
+        </div>`;
+      }).join('');
+      document.getElementById('kamarSection').style.display = 'block';
+
+      grid.querySelectorAll('[data-kamar]').forEach(el => {
+        el.addEventListener('click', () => pilihKamar(Number(el.dataset.kamar), true));
+        el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); } });
+      });
+      kartu.querySelectorAll('[data-pilih]').forEach(el => el.addEventListener('click', () => {
+        pilihKamar(Number(el.dataset.pilih), true);
+        document.querySelector('.booking-card')?.scrollIntoView({ behavior: 'smooth' });
+      }));
+      kartu.querySelectorAll('[data-zoom]').forEach(el => el.addEventListener('click', () => {
+        const k = daftarKamar[Number(el.dataset.zoom)];
+        Swal.fire({ imageUrl: urlFoto(k.foto), imageAlt: k.nama, title: amanHtml(k.nama), showConfirmButton: false, showCloseButton: true, width: 700 });
+      }));
+
+      // Kamar awal: yang harganya sama dengan harga dasar, kalau tidak ada ambil yang pertama.
+      const awal = daftarKamar.findIndex(k => k.harga === hargaDasar);
+      pilihKamar(awal < 0 ? 0 : awal, false);
+
+      // Bilah HP menampilkan harga termurah ("Mulai dari")
+      const sah = daftarKamar.map(k => k.harga).filter(h => h >= HARGA_MINIMUM);
+      const mob = document.getElementById('mobileHargaJual');
+      if (mob) mob.innerText = sah.length ? formatUang(Math.min(...sah)) : 'Tanya harga';
+      const mobUnit = document.getElementById('mobilePriceUnit');
+      if (mobUnit) mobUnit.innerText = sah.length ? '/ malam' : '';
+    }
+
+    function pilihKamar(i, olehPengunjung) {
+      const k = daftarKamar[i];
+      if (!k) return;
+      kamarAktif = k;
+      hargaTambahanPaket = 0;
+      document.querySelectorAll('.package-grid [data-kamar]').forEach(el => el.classList.toggle('active', Number(el.dataset.kamar) === i));
+      document.querySelectorAll('[data-kartu]').forEach(el => el.classList.toggle('active', Number(el.dataset.kartu) === i));
+
+      document.getElementById('uiHargaJual').innerText = teksHarga(k.harga);
+      const coret = document.getElementById('uiHargaCoret');
+      const hCoret = Number(dataProduk.hargaCoret || dataProduk.harga_coret || 0);
+      if (coret) coret.style.display = (k.harga === hargaDasar && hCoret > hargaDasar) ? '' : 'none';
+
+      if (olehPengunjung) {
+        const mob = document.getElementById('mobileHargaJual');
+        if (mob) mob.innerText = teksHarga(k.harga);
+        const mobLabel = document.getElementById('mobilePriceLabel');
+        if (mobLabel) mobLabel.innerText = k.nama;
+        const mobUnit = document.getElementById('mobilePriceUnit');
+        if (mobUnit) mobUnit.innerText = k.harga >= HARGA_MINIMUM ? '/ malam' : '';
+      }
     }
     
     function pilihPaketDinamis(el, tambahan) {
