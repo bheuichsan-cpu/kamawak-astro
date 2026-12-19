@@ -1447,7 +1447,7 @@ import BottomNav from '../components/BottomNav.astro';
              let tgl = document.getElementById('inputTanggal')?.value || '';
              
              // Ambil nomor WA: data.wa -> data.linkWA -> local WA profil -> default
-             let rawWA = data.wa || data.linkWA || localStorage.getItem('kamawak_prof_wa') || '6281267891234';
+             let rawWA = data.wa || data.linkWA || localStorage.getItem('kamawak_prof_wa') || '6281973720720';
              let nomorWA = String(rawWA).trim();
              if(nomorWA.startsWith('0')) { nomorWA = '62' + nomorWA.substring(1); }
              else if(!nomorWA.startsWith('62')) { nomorWA = '62' + nomorWA; }
